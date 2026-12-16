@@ -9,7 +9,7 @@
 # and HEALS_UI_DB_URL=postgres://heals:heals-dev-only@localhost:5432/heals_ui_test.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-image="elixir@sha256:f24f6348953c1e7d2df22cf33c8290f1471c759fa081d2f8f7d21e7556d8e396"
+image="public.ecr.aws/docker/library/elixir@sha256:f24f6348953c1e7d2df22cf33c8290f1471c759fa081d2f8f7d21e7556d8e396"
 exec docker run --rm \
   --network "${HEALS_CI_NETWORK:-host}" \
   -e MIX_ENV=test -e AGENT_KIT_PATH="${AGENT_KIT_PATH-agents/agent_kit}" \
