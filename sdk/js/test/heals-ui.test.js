@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { apply, PatchError } from "../heals-ui.js";
+import { apply, connect, PatchError } from "../heals-ui.js";
 
 // A minimal DOM: elements with data-ui-id under one parent.
 function page(ids) {
@@ -61,4 +61,62 @@ test("all or nothing: one bad patch and nothing changes", () => {
     assert.equal(el("b").hidden, false);
   }
   assert.throws(() => apply(root, []), PatchError);
+});
+
+// A fake WebSocket: the test plays the server.
+class FakeWS {
+  constructor(url) { this.url = url; this.sent = []; FakeWS.last = this; }
+  send(t) { this.sent.push(JSON.parse(t)); }
+  close() { this.onclose?.(); }
+  open() { this.onopen?.(); }
+  server(m) { this.onmessage?.({ data: typeof m === "string" ? m : JSON.stringify(m) }); }
+}
+
+test("connect: hello, ask (queued until open), apply, remove, undo, errors", async () => {
+  const { root, el } = page(["a", "b"]);
+  const pending = [];
+  const errors = [];
+  const ui = connect({ url: "wss://x/ui", root, WebSocket: FakeWS, onPending: (c) => pending.push(c), onError: (e) => errors.push(e.message) });
+  const ws = FakeWS.last;
+
+  ws.server({ t: "hello", changes: [{ id: 1, patches: [{ op: "hide", target: "a" }] }, { id: 9, patches: [{ op: "hide", target: "gone" }] }] });
+  assert.equal(el("a").hidden, true);
+  assert.deepEqual(errors, ["no element gone"]);
+
+  const asked = ui.ask("rename b", { lifetime: "saved" });
+  assert.equal(ws.sent.length, 0);
+  ws.open();
+  assert.deepEqual(ws.sent[0], { t: "ask", ref: 1, request: "rename b", lifetime: "saved" });
+  ws.server({ t: "result", ref: 1, change: { id: 2, state: "applied", patches: [{ op: "set_text", target: "b", text: "B!" }] } });
+  assert.equal((await asked).id, 2);
+  assert.equal(el("b").textContent, "B!");
+
+  // The same change again (another page's broadcast) applies once.
+  ws.server({ t: "apply", change: { id: 2, patches: [{ op: "set_text", target: "b", text: "B!" }] } });
+  assert.deepEqual(ui.applied(), [1, 2]);
+
+  ws.server({ t: "remove", id: 2 });
+  assert.equal(el("b").textContent, "text of b");
+  ws.server({ t: "remove", id: 42 });
+
+  const forAll = ui.ask("for everyone", { audience: "everyone" });
+  ws.server({ t: "result", ref: 2, change: { id: 3, state: "pending", patches: [] } });
+  assert.equal((await forAll).state, "pending");
+  assert.equal(pending[0].id, 3);
+
+  const undone = ui.undo(1);
+  ws.server({ t: "result", ref: 3, undone: 1 });
+  assert.deepEqual(await undone, { id: 1, state: "undone" });
+
+  const refused = ui.ask("x");
+  ws.server({ t: "error", ref: 4, error: "rate_limited" });
+  await assert.rejects(refused, /rate_limited/);
+  ws.server({ t: "error", ref: null, error: "bad_frame" });
+  ws.server("not json");
+  ws.server({ t: "result", ref: 99 });
+  assert.equal(errors.at(-1), "bad_frame");
+
+  const cut = ui.ask("y");
+  ui.close();
+  await assert.rejects(cut, /closed/);
 });

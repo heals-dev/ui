@@ -19,6 +19,8 @@ defmodule HealsUI do
           policy: Policy.t(),
           model: {module(), keyword()},
           user: String.t(),
+          teams: [String.t()] | nil,
+          session: String.t() | nil,
           audience: Policy.audience(),
           scope: String.t() | nil,
           lifetime: Policy.lifetime() | nil,
@@ -30,6 +32,10 @@ defmodule HealsUI do
   @doc """
   Runs a request. `{:ok, change}` (applied or pending) or `{:error, why}`;
   nothing is recorded for an error.
+
+  `user` asks; `audience` `:team` needs `scope`, a team, and when `teams`
+  (the user's teams, from the app) is given it must be one of them.
+  `session` is the session the change is asked in (`HealsUI.Log.end_session/2`).
   """
   @spec change(String.t(), opts()) :: {:ok, Change.t()} | {:error, term()}
   def change(request, opts) when is_binary(request) do
@@ -38,6 +44,7 @@ defmodule HealsUI do
     audience = opts[:audience] || :me
 
     with :ok <- request(request),
+         :ok <- team(audience, opts),
          {rule, lifetime} when rule in [:apply, :approve] <-
            Policy.decide(policy, audience, opts[:lifetime]),
          {:ok, out, _usage} <-
@@ -52,11 +59,12 @@ defmodule HealsUI do
         audience: audience,
         scope: scope(audience, opts),
         lifetime: lifetime,
+        session: opts[:session],
         state: if(rule == :apply, do: :applied, else: :pending),
         request: request
       }
 
-      {:ok, Log.record(change, opts[:log] || Log)}
+      Log.record(change, opts[:log] || Log)
     else
       {:refuse, why} -> {:error, {:refused, why}}
       {:error, why, _usage} -> {:error, why}
@@ -69,6 +77,18 @@ defmodule HealsUI do
       do: :ok,
       else: {:error, :bad_request}
   end
+
+  defp team(:team, opts) do
+    scope = opts[:scope]
+
+    cond do
+      not is_binary(scope) or scope == "" -> {:error, :no_team}
+      is_list(opts[:teams]) and scope not in opts[:teams] -> {:error, :not_your_team}
+      true -> :ok
+    end
+  end
+
+  defp team(_audience, _opts), do: :ok
 
   defp patches([], _surface), do: {:error, :no_patches}
 

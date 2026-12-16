@@ -1,0 +1,7 @@
+body { font: 16px/1.5 system-ui, sans-serif; margin: 0; color: #111; background: #fff; }
+main { max-width: 48rem; margin: 0 auto; padding: 2rem 1rem; }
+h1 { font-size: 1.5rem; } h2 { font-size: 1.1rem; margin-top: 2rem; }
+ol { list-style: none; padding: 0; } ol > li { padding: 1rem 0; border-top: 1px solid #ddd; }
+.who { color: #555; margin: 0; } blockquote { margin: .5rem 0; padding-left: .75rem; border-left: 3px solid #ccc; }
+button { margin-right: .5rem; padding: .3rem .8rem; font: inherit; cursor: pointer; }
+.empty { color: #777; }

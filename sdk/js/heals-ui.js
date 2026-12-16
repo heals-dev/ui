@@ -77,3 +77,100 @@ export function apply(root, patches) {
   });
   return () => { for (const u of undos.reverse()) u(); };
 }
+
+// Connects a page to HealsUI.Socket: applies the changes it shows, those
+// that apply while it is open (an owner approved one, another page asked),
+// and takes away those undone, rejected or ended.
+//
+//   const ui = connect({ url: "wss://app.example/ui", root: document.body });
+//   const change = await ui.ask("hide the failed orders", { lifetime: "saved" });
+//   await ui.undo(change.id);
+//
+// ask() resolves with the change (state "applied", or "pending" while the
+// owner decides) or rejects with the server's reason. A change that doesn't
+// fit the page (an element gone) is not applied, and onError hears of it.
+export function connect({ url, root, WebSocket: WS = globalThis.WebSocket, onPending, onError } = {}) {
+  const ws = new WS(url);
+  const applied = new Map(); // change id -> undo
+  const waiting = new Map(); // ref -> { resolve, reject }
+  const queue = [];
+  let open = false;
+  let nextRef = 1;
+
+  function put(change) {
+    if (!change || applied.has(change.id)) return;
+    try {
+      applied.set(change.id, apply(root, change.patches));
+    } catch (e) {
+      onError?.(e, change);
+    }
+  }
+
+  function remove(id) {
+    const undo = applied.get(id);
+    if (undo) {
+      applied.delete(id);
+      undo();
+    }
+  }
+
+  function settle(ref, ok, value) {
+    const w = waiting.get(ref);
+    if (!w) return;
+    waiting.delete(ref);
+    ok ? w.resolve(value) : w.reject(new Error(value));
+  }
+
+  ws.onopen = () => {
+    open = true;
+    for (const m of queue.splice(0)) ws.send(m);
+  };
+
+  ws.onclose = () => {
+    open = false;
+    for (const ref of [...waiting.keys()]) settle(ref, false, "closed");
+  };
+
+  ws.onmessage = (ev) => {
+    let m;
+    try { m = JSON.parse(ev.data); } catch { return; }
+    switch (m.t) {
+      case "hello": for (const c of m.changes ?? []) put(c); break;
+      case "apply": put(m.change); break;
+      case "remove": remove(m.id); break;
+      case "result":
+        if (m.change?.state === "applied") put(m.change);
+        else if (m.change) onPending?.(m.change);
+        settle(m.ref, true, m.change ?? { id: m.undone, state: "undone" });
+        break;
+      case "error":
+        if (m.ref == null) onError?.(new Error(m.error));
+        else settle(m.ref, false, m.error);
+        break;
+    }
+  };
+
+  function call(msg) {
+    const ref = nextRef++;
+    const text = JSON.stringify({ ...msg, ref });
+    return new Promise((resolve, reject) => {
+      waiting.set(ref, { resolve, reject });
+      open ? ws.send(text) : queue.push(text);
+    });
+  }
+
+  return {
+    ask(request, { audience, scope, lifetime, page } = {}) {
+      return call({ t: "ask", request, audience, scope, lifetime, page });
+    },
+    undo(id) {
+      return call({ t: "undo", change: id });
+    },
+    applied() {
+      return [...applied.keys()];
+    },
+    close() {
+      ws.close();
+    },
+  };
+}
