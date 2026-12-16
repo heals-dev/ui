@@ -1,0 +1,10 @@
+{
+  "name": "@heals/ui",
+  "version": "0.1.0",
+  "description": "Applies heals UI patches in the browser: checked again, text as text, with undo.",
+  "type": "module",
+  "main": "heals-ui.js",
+  "license": "Apache-2.0",
+  "scripts": { "test": "node --test test/*.test.js" },
+  "engines": { "node": ">=20" }
+}

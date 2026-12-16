@@ -1,0 +1,9 @@
+_build/
+deps/
+cover/
+doc/
+erl_crash.dump
+.ci/
+node_modules/
+.DS_Store
+agents/
