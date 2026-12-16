@@ -119,4 +119,12 @@ defmodule HealsUI.OwnerTest do
 
     assert conn.status == 500
   end
+
+  test "the SDK is served from the library" do
+    conn = HealsUI.JS.call(conn(:get, "/heals-ui.js"), HealsUI.JS.init([]))
+    assert conn.status == 200
+    assert conn.resp_body == HealsUI.JS.source()
+    assert conn.resp_body =~ "export function connect"
+    assert ["text/javascript" <> _] = get_resp_header(conn, "content-type")
+  end
 end

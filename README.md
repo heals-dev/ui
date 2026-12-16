@@ -57,12 +57,15 @@ get "/ui" do
     timeout: 60_000)
 end
 
+# the browser SDK, from the library
+get "/heals-ui.js", to: HealsUI.JS
+
 # the owner's screen, behind the app's owner sign-in
 forward "/ui-owner", HealsUI.Owner, owner: &MyApp.Auth.ui_owner/1
 ```
 
 ```js
-import { connect } from "heals_ui/sdk/js/heals-ui.js";
+import { connect } from "/heals-ui.js";
 const ui = connect({ url: "wss://app.example/ui", root: document.body });
 await ui.ask("hide the failed orders", { lifetime: "saved" });
 ```
