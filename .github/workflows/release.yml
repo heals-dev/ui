@@ -43,7 +43,8 @@ jobs:
       id-token: write
     services:
       postgres:
-        image: postgres:17-alpine
+        # Docker's official image through the AWS mirror: no Docker Hub pull limits.
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_USER: heals
           POSTGRES_PASSWORD: heals-dev-only
